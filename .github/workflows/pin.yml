@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: write
     steps:
       - name: Generate the App token
         id: app-token
@@ -46,6 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REOPEN: ${{ inputs.reopen }}
+          GITHUB_TOKEN_FOR_MERGE: ${{ github.token }}
         run: |
           set -euo pipefail
           head=docs/pin-test
@@ -60,4 +62,4 @@ jobs:
           else
             gh pr create --base main --head "$head" --title "$title" --body "opened by run ${GITHUB_RUN_ID}"
           fi
-          gh pr merge "$head" --auto --squash || echo "::warning::auto-merge could not be enabled"
+          GH_TOKEN="$GITHUB_TOKEN_FOR_MERGE" gh pr merge "$head" --auto --squash
