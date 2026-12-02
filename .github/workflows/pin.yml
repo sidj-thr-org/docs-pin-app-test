@@ -1,0 +1,63 @@
+name: Pin
+on:
+  workflow_dispatch:
+    inputs:
+      content:
+        description: Pin file content
+        required: true
+        type: string
+      reopen:
+        description: Close and reopen an existing PR as the App after the push
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Generate the App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.DOCS_PIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DOCS_PIN_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          ref: main
+          persist-credentials: true
+          token: ${{ github.token }}
+      - name: Push the pin branch and tag with GITHUB_TOKEN
+        env:
+          CONTENT: ${{ inputs.content }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B docs/pin-test
+          printf '%s\n' "$CONTENT" > docs/pins.txt
+          git add docs/pins.txt
+          git commit -m "docs: pin test ${GITHUB_RUN_ID}"
+          git push --force origin docs/pin-test
+          git push origin "HEAD:refs/tags/docs/test-${GITHUB_RUN_ID}"
+      - name: Open or update the PR as the App
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REOPEN: ${{ inputs.reopen }}
+        run: |
+          set -euo pipefail
+          head=docs/pin-test
+          title="docs: pin test"
+          existing="$(gh pr list --head "$head" --base main --state open --json number --jq '.[0].number')"
+          if [ -n "$existing" ]; then
+            gh pr edit "$head" --title "$title" --body "updated by run ${GITHUB_RUN_ID}"
+            if [ "$REOPEN" = "true" ]; then
+              gh pr close "$head"
+              gh pr reopen "$head"
+            fi
+          else
+            gh pr create --base main --head "$head" --title "$title" --body "opened by run ${GITHUB_RUN_ID}"
+          fi
+          gh pr merge "$head" --auto --squash || echo "::warning::auto-merge could not be enabled"
